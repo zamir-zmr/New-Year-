@@ -1,7 +1,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { initializeFirestore, persistentLocalCache, collection, addDoc, deleteDoc, doc, onSnapshot, query, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getDatabase, ref, push, set, remove, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 const app = initializeApp({
+  databaseURL: "https://new-year-19e30-default-rtdb.firebaseio.com",
   apiKey: "AIzaSyBsH9V2Rf0e_gcKHqa462ZmCX9lYKZl0ts",
   authDomain: "new-year-19e30.firebaseapp.com",
   projectId: "new-year-19e30",
@@ -9,12 +10,11 @@ const app = initializeApp({
   messagingSenderId: "374105120015",
   appId: "1:374105120015:web:6edc28803af841f9dc327a"
 });
-const db = initializeFirestore(app, { localCache: persistentLocalCache(), experimentalForceLongPolling: true });
-const col = collection(db, "photos");
-
-const $ = id => document.getElementById(id);
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const db = getDatabase(app);
+const col = ref(db, "photos");
+const removePhoto = id => remove(ref(db, `photos/${id}`));
+const pending = new Set();
+let online = false;
 
 let photos = [];
 const revealed = new Set(load("hny-revealed", []));
@@ -103,7 +103,7 @@ function drawList() {
     del.className = "alt"; del.textContent = "🗑"; del.ariaLabel = "Delete";
     del.onclick = () => {
       if (del.textContent === "🗑") { del.textContent = "Pakka?"; setTimeout(() => del.textContent = "🗑", 3000); return; }
-      deleteDoc(doc(db, "photos", p.id)).catch(() => status("Delete nahi hui. Rules check karo."));
+      removePhoto(p.id).catch(() => status("Delete nahi hui. Database rules check karo."));
       selected.delete(p.id);
     };
     row.append(box, img, name, b, del);
@@ -113,7 +113,7 @@ function drawList() {
 }
 const syncAll = () => $("all").checked = photos.length > 0 && photos.every(p => selected.has(p.id));
 
-// photo ko chhota karke Firestore mein save karo (1 MB limit)
+// photo ko chhota karke Realtime Database mein save karo
 async function compress(file) {
   const img = await createImageBitmap(file);
   let side = 1280, q = .82, out;
@@ -139,7 +139,10 @@ async function upload(files) {
     const jobs = files.slice(i, i + 10).map(async (f, n) => {
       try {
         const data = await compress(f);
-        const sent = addDoc(col, { name: f.name, data, createdAt: Date.now() + i + n })
+        const item = push(col);
+        pending.add(item.key);
+        const sent = set(item, { name: f.name, data, createdAt: Date.now() + i + n })
+          .finally(() => { pending.delete(item.key); showNet(); })
           .then(() => "ok", err => { console.error(err); return "fail"; });
         const late = new Promise(r => setTimeout(r, 45000, "late"));
         const result = await Promise.race([sent, late]);
@@ -150,7 +153,7 @@ async function upload(files) {
     if (ok + failed < Math.min(i + 10, files.length)) break; // server jawab nahi de raha
   }
   if (ok === files.length) status(`✅ ${ok} photo upload ho gayi.`);
-  else status(`${ok}/${files.length} server par pahunchi. ${failed ? failed + " fail hui. " : ""}Internet, Firestore database aur rules check karo.`);
+  else status(`${ok}/${files.length} server par pahunchi. ${failed ? failed + " fail hui. " : ""}Internet, Realtime Database rules check karo.`);
 }
 
 $("add").onclick = () => $("file").click();
@@ -164,9 +167,9 @@ $("del").onclick = async () => {
   }
   resetDel();
   try {
-    await Promise.all(ids.map(id => deleteDoc(doc(db, "photos", id))));
+    await Promise.all(ids.map(removePhoto));
     ids.forEach(id => selected.delete(id)); status("Delete ho gayi.");
-  } catch { status("Delete nahi hui. Firestore rules check karo."); }
+  } catch { status("Delete nahi hui. Database rules check karo."); }
 };
 function resetDel() { $("del").dataset.sure = ""; $("del").textContent = "Selected photos delete karo"; }
 
@@ -194,37 +197,14 @@ if (ios && !installed) $("pop").style.display = "flex";
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 // live sync + server status
-let lastIds = null;
-onSnapshot(query(col, orderBy("createdAt", "desc")), { includeMetadataChanges: true }, snap => {
-  const pending = snap.docs.filter(d => d.metadata.hasPendingWrites).length;
-  $("net").textContent = pending ? `⏳ ${pending} photo abhi server par nahi gayi, dost ko nahi dikhegi`
-    : snap.metadata.fromCache ? "📴 Server se connect nahi (saved photos dikh rahi hain)"
-    : `✅ Server par ${snap.size} photo`;
-  const ids = snap.docs.map(d => d.id).join();
-  if (ids === lastIds) return; // aadha scratch reset na ho
-  lastIds = ids;
-  photos = snap.docs.map(d => ({ id: d.id, name: d.data().name, url: d.data().data }));
-  render();
-}, err => $("net").textContent = `❌ Firebase error: ${err.code}`);
-
-// photo atki ho to server se seedha poochho ki problem kya hai
-const why = document.createElement("div");
-why.style.cssText = "text-align:center;padding:8px 16px;font-size:.85rem;color:#ffc94d";
-$("net").after(why);
-async function diagnose() {
-  if (!/^(⏳|📴|❌)/.test($("net").textContent)) { why.textContent = ""; return; }
-  const { projectId, apiKey } = app.options;
-  try {
-    const res = await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/photos?pageSize=1&mask.fieldPaths=name&key=${apiKey}`);
-    if (res.ok) why.textContent = "Server mil raha hai. App band karke dobara kholo.";
-    else {
-      const { error } = await res.json();
-      const hint = res.status === 404 ? "Firestore database bana hi nahi hai. Console mein Firestore Database → Create database (ID: default)."
-        : res.status === 403 ? "Permission band hai. Firestore Rules publish karo."
-        : res.status === 429 ? "Aaj ka free limit khatam ho gaya." : "";
-      why.textContent = `Wajah (${res.status}): ${hint} ${error?.message || ""}`;
-    }
-  } catch { why.textContent = "firestore.googleapis.com tak pahunch nahi. Internet ya VPN check karo."; }
+function showNet() {
+  $("net").textContent = pending.size ? `⏳ ${pending.size} photo upload ho rahi hai, app band mat karo`
+    : online ? `✅ Server par ${photos.length} photo` : "📴 Server se connect ho raha hai…";
 }
-setTimeout(diagnose, 6000);
-setInterval(diagnose, 20000);
+onValue(ref(db, ".info/connected"), s => { online = s.val() === true; showNet(); });
+onValue(col, snap => {
+  photos = Object.entries(snap.val() || {})
+    .sort((a, b) => b[1].createdAt - a[1].createdAt)
+    .map(([id, p]) => ({ id, name: p.name, url: p.data }));
+  render(); showNet();
+}, err => $("net").textContent = `❌ Firebase error: ${err.message}`);
