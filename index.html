@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1b1140">
+<title>Happy New Year 2027</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+:root{--bg:#1b1140;--card:#2a1c5c;--gold:#ffc94d;--pink:#ff5d8f;--text:#fff6e5}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;padding-bottom:110px}
+header{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;justify-content:space-between;align-items:center;padding:calc(12px + env(safe-area-inset-top)) 16px 12px}
+h1{font:700 1.35rem Georgia,serif;color:var(--gold)}
+button{font:600 .9rem system-ui;border:0;border-radius:10px;padding:10px 14px;background:var(--gold);color:var(--bg);cursor:pointer}
+button.alt{background:var(--card);color:var(--text)}
+#msg{text-align:center;padding:30px 20px;line-height:1.6}
+#grid{width:84%;max-width:420px;margin:auto}
+.card{position:relative;aspect-ratio:4/5;margin:18px 0;border-radius:18px;overflow:hidden;background:var(--card)}
+.card img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;-webkit-user-select:none}
+.card canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.card .re{position:absolute;right:8px;bottom:8px;padding:7px 11px}
+#shade{position:fixed;inset:0;background:#0008;z-index:9;display:none}
+#drawer{position:fixed;top:0;right:0;height:100%;width:min(330px,88%);background:var(--card);z-index:10;transform:translateX(101%);visibility:hidden;transition:.25s;display:flex;flex-direction:column;gap:10px;padding:calc(14px + env(safe-area-inset-top)) 14px 14px}
+body.open #drawer{transform:none;visibility:visible}body.open #shade{display:block}
+.row{display:flex;gap:8px;align-items:center}.row>button{flex:1}
+#list{flex:1;overflow:auto}
+#list .row{padding:6px 0}
+#list img{width:44px;height:44px;object-fit:cover;border-radius:8px}
+#list span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:.85rem}
+#list button{flex:none;padding:6px 10px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--gold)}
+#pop{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:8;background:var(--text);color:var(--bg);border-radius:16px;padding:14px;display:none;gap:10px;align-items:center}
+#pop img{width:46px;border-radius:10px}#pop b{flex:1}
+</style>
+</head>
+<body>
+<header><h1>Happy New Year 2027</h1><button id="menu" aria-label="Settings">☰</button></header>
+<div id="msg">Photos load ho rahi hain…</div>
+<main id="grid"></main>
+<div id="shade"></div>
+<aside id="drawer">
+  <div class="row"><b style="flex:1">Settings</b><button class="alt" style="flex:none" id="close">✕</button></div>
+  <label class="row"><input type="checkbox" id="all"> Select all</label>
+  <div id="list"></div>
+  <div class="row"><button id="off">Scratch hatao</button><button id="on">Scratch lagao</button></div>
+  <button id="reset">Reset scratch (sabhi)</button>
+  <div class="row"><button class="alt" id="sync">Refresh photos</button><button class="alt" id="install">Install app</button></div>
+</aside>
+<div id="pop"><img src="icons/icon-192.png" alt=""><b>Install Happy New Year 2027</b><button id="yes">Install</button><button class="alt" id="no">Baad mein</button></div>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
