@@ -1,12 +1,22 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { initializeFirestore, persistentLocalCache, collection, addDoc, deleteDoc, doc, onSnapshot, query, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const app = initializeApp({
+  apiKey: "AIzaSyBsH9V2Rf0e_gcKHqa462ZmCX9lYKZl0ts",
+  authDomain: "new-year-19e30.firebaseapp.com",
+  projectId: "new-year-19e30",
+  storageBucket: "new-year-19e30.firebasestorage.app",
+  messagingSenderId: "374105120015",
+  appId: "1:374105120015:web:6edc28803af841f9dc327a"
+});
+const db = initializeFirestore(app, { localCache: persistentLocalCache() });
+const col = collection(db, "photos");
+
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
-const onPages = location.hostname.endsWith(".github.io");
-const owner = CONFIG.owner || (onPages ? location.hostname.split(".")[0] : "");
-const repo = CONFIG.repo || (onPages ? location.pathname.split("/").filter(x => x && !x.includes("."))[0] || location.hostname : "");
-
-let photos = load("hny-photos", []);
+let photos = [];
 const revealed = new Set(load("hny-revealed", []));
 const selected = new Set();
 const keep = () => save("hny-revealed", [...revealed]);
@@ -73,7 +83,7 @@ function render() {
     revealed.has(p.id) ? resetButton(card, p) : scratchLayer(card, p);
     return card;
   }));
-  $("msg").textContent = photos.length ? "" : "Abhi koi photo nahi. GitHub repo ke photos folder mein photo upload karo.";
+  $("msg").textContent = photos.length ? "" : "Abhi koi photo nahi. ☰ Settings se photo upload karo.";
   drawList();
 }
 
@@ -96,26 +106,51 @@ function drawList() {
 }
 const syncAll = () => $("all").checked = photos.length > 0 && photos.every(p => selected.has(p.id));
 
-async function sync() {
-  if (!owner || !repo) { $("msg").textContent = "config.js mein owner aur repo ka naam likho."; return; }
-  try {
-    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${CONFIG.folder}`, { cache: "no-store" });
-    if (!res.ok && res.status !== 404) throw new Error(res.status);
-    const files = res.status === 404 ? [] : await res.json();
-    const next = files.filter(f => /\.(jpe?g|png|webp|gif|avif)$/i.test(f.name))
-      .map(f => ({ id: f.sha, name: f.name, url: `${f.download_url}?v=${f.sha}` }));
-    const changed = JSON.stringify(next) !== JSON.stringify(photos);
-    photos = next; save("hny-photos", photos);
-    if (changed || !photos.length) render();
-    if ("caches" in window) { // delete hui photos offline cache se bhi hatao
-      const cache = await caches.open("hny-photos");
-      const urls = new Set(photos.map(p => p.url));
-      for (const req of await cache.keys()) if (!urls.has(req.url)) await cache.delete(req);
-    }
-  } catch {
-    if (!photos.length) $("msg").textContent = "Photos load nahi hui. Internet, repo (public) aur naam check karo, phir Refresh dabao.";
-  }
+// photo ko chhota karke Firestore mein save karo (1 MB limit)
+async function compress(file) {
+  const img = await createImageBitmap(file);
+  let side = 1280, q = .82, out;
+  do {
+    const k = Math.min(1, side / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = img.width * k; c.height = img.height * k;
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    out = c.toDataURL("image/jpeg", q);
+    side *= .85; q -= .05;
+  } while (out.length > 900000);
+  return out;
 }
+
+const status = t => $("status").textContent = t;
+
+async function upload(files) {
+  let ok = 0;
+  for (const [i, f] of files.entries()) {
+    status(`Upload ho rahi hai ${i + 1}/${files.length}…`);
+    try {
+      await addDoc(col, { name: f.name, data: await compress(f), createdAt: Date.now() });
+      ok++;
+    } catch (err) { console.error(err); }
+  }
+  status(ok === files.length ? `${ok} photo upload ho gayi.` : `${ok}/${files.length} upload hui. Internet, photo format aur Firestore rules check karo.`);
+}
+
+$("add").onclick = () => $("file").click();
+$("file").onchange = e => { upload([...e.target.files]); e.target.value = ""; };
+$("del").onclick = async () => {
+  const ids = photos.filter(p => selected.has(p.id)).map(p => p.id);
+  if (!ids.length) return status("Pehle photo select karo.");
+  if ($("del").dataset.sure !== "1") { // dobara dabane par delete
+    $("del").dataset.sure = "1"; $("del").textContent = `Pakka? ${ids.length} delete karne ke liye dobara dabao`;
+    setTimeout(resetDel, 4000); return;
+  }
+  resetDel();
+  try {
+    await Promise.all(ids.map(id => deleteDoc(doc(db, "photos", id))));
+    ids.forEach(id => selected.delete(id)); status("Delete ho gayi.");
+  } catch { status("Delete nahi hui. Firestore rules check karo."); }
+};
+function resetDel() { $("del").dataset.sure = ""; $("del").textContent = "Selected photos delete karo"; }
 
 $("menu").onclick = () => { drawList(); document.body.classList.add("open"); };
 $("close").onclick = $("shade").onclick = () => document.body.classList.remove("open");
@@ -123,7 +158,6 @@ $("all").onchange = e => { photos.forEach(p => e.target.checked ? selected.add(p
 $("off").onclick = () => setRevealed([...selected], true);
 $("on").onclick = () => setRevealed([...selected], false);
 $("reset").onclick = () => setRevealed(photos.map(p => p.id), false);
-$("sync").onclick = sync;
 
 // Install popup
 let prompt_ = null;
@@ -141,6 +175,8 @@ addEventListener("appinstalled", () => $("pop").style.display = "none");
 if (ios && !installed) $("pop").style.display = "flex";
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
-document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
-if (photos.length) render();
-sync();
+// live sync: koi bhi upload/delete kare, sabko dikhega
+onSnapshot(query(col, orderBy("createdAt", "desc")), snap => {
+  photos = snap.docs.map(d => ({ id: d.id, name: d.data().name, url: d.data().data }));
+  render();
+}, () => $("msg").textContent = "Photos load nahi hui. Firebase mein Firestore database aur rules check karo.");

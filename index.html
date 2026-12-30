@@ -42,14 +42,16 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--gold)}
 <div id="shade"></div>
 <aside id="drawer">
   <div class="row"><b style="flex:1">Settings</b><button class="alt" style="flex:none" id="close">✕</button></div>
+  <input type="file" id="file" accept="image/*" multiple hidden>
+  <small id="status" role="status"></small>
   <label class="row"><input type="checkbox" id="all"> Select all</label>
   <div id="list"></div>
   <div class="row"><button id="off">Scratch hatao</button><button id="on">Scratch lagao</button></div>
+  <button class="alt" id="del">Selected photos delete karo</button>
   <button id="reset">Reset scratch (sabhi)</button>
-  <div class="row"><button class="alt" id="sync">Refresh photos</button><button class="alt" id="install">Install app</button></div>
+  <div class="row"><button id="add">+ Photo upload</button><button class="alt" id="install">Install app</button></div>
 </aside>
 <div id="pop"><img src="icons/icon-192.png" alt=""><b>Install Happy New Year 2027</b><button id="yes">Install</button><button class="alt" id="no">Baad mein</button></div>
-<script src="config.js"></script>
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>
