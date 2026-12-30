@@ -99,7 +99,14 @@ function drawList() {
     const b = document.createElement("button");
     b.textContent = revealed.has(p.id) ? "Lagao" : "Hatao";
     b.onclick = () => setRevealed([p.id], !revealed.has(p.id));
-    row.append(box, img, name, b);
+    const del = document.createElement("button");
+    del.className = "alt"; del.textContent = "🗑"; del.ariaLabel = "Delete";
+    del.onclick = () => {
+      if (del.textContent === "🗑") { del.textContent = "Pakka?"; setTimeout(() => del.textContent = "🗑", 3000); return; }
+      deleteDoc(doc(db, "photos", p.id)).catch(() => status("Delete nahi hui. Rules check karo."));
+      selected.delete(p.id);
+    };
+    row.append(box, img, name, b, del);
     return row;
   }));
   syncAll();
@@ -123,16 +130,27 @@ async function compress(file) {
 
 const status = t => $("status").textContent = t;
 
+// 10-10 ke set mein upload
 async function upload(files) {
-  let ok = 0;
-  for (const [i, f] of files.entries()) {
-    status(`Upload ho rahi hai ${i + 1}/${files.length}…`);
-    try {
-      await addDoc(col, { name: f.name, data: await compress(f), createdAt: Date.now() });
-      ok++;
-    } catch (err) { console.error(err); }
+  let ok = 0, failed = 0;
+  const sets = Math.ceil(files.length / 10);
+  for (let i = 0; i < files.length; i += 10) {
+    status(`Set ${i / 10 + 1}/${sets} upload ho raha hai… (${ok}/${files.length} ho gayi)`);
+    const jobs = files.slice(i, i + 10).map(async (f, n) => {
+      try {
+        const data = await compress(f);
+        const sent = addDoc(col, { name: f.name, data, createdAt: Date.now() + i + n })
+          .then(() => "ok", err => { console.error(err); return "fail"; });
+        const late = new Promise(r => setTimeout(r, 45000, "late"));
+        const result = await Promise.race([sent, late]);
+        if (result === "ok") ok++; else if (result === "fail") failed++;
+      } catch (err) { console.error(err); failed++; }
+    });
+    await Promise.all(jobs);
+    if (ok + failed < Math.min(i + 10, files.length)) break; // server jawab nahi de raha
   }
-  status(ok === files.length ? `${ok} photo upload ho gayi.` : `${ok}/${files.length} upload hui. Internet, photo format aur Firestore rules check karo.`);
+  if (ok === files.length) status(`✅ ${ok} photo upload ho gayi.`);
+  else status(`${ok}/${files.length} server par pahunchi. ${failed ? failed + " fail hui. " : ""}Internet, Firestore database aur rules check karo.`);
 }
 
 $("add").onclick = () => $("file").click();
@@ -175,8 +193,16 @@ addEventListener("appinstalled", () => $("pop").style.display = "none");
 if (ios && !installed) $("pop").style.display = "flex";
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
-// live sync: koi bhi upload/delete kare, sabko dikhega
-onSnapshot(query(col, orderBy("createdAt", "desc")), snap => {
+// live sync + server status
+let lastIds = null;
+onSnapshot(query(col, orderBy("createdAt", "desc")), { includeMetadataChanges: true }, snap => {
+  const pending = snap.docs.filter(d => d.metadata.hasPendingWrites).length;
+  $("net").textContent = pending ? `⏳ ${pending} photo abhi server par nahi gayi, dost ko nahi dikhegi`
+    : snap.metadata.fromCache ? "📴 Server se connect nahi (saved photos dikh rahi hain)"
+    : `✅ Server par ${snap.size} photo`;
+  const ids = snap.docs.map(d => d.id).join();
+  if (ids === lastIds) return; // aadha scratch reset na ho
+  lastIds = ids;
   photos = snap.docs.map(d => ({ id: d.id, name: d.data().name, url: d.data().data }));
   render();
-}, () => $("msg").textContent = "Photos load nahi hui. Firebase mein Firestore database aur rules check karo.");
+}, err => $("net").textContent = `❌ Firebase error: ${err.code}`);
