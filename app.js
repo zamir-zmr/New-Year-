@@ -9,7 +9,7 @@ const app = initializeApp({
   messagingSenderId: "374105120015",
   appId: "1:374105120015:web:6edc28803af841f9dc327a"
 });
-const db = initializeFirestore(app, { localCache: persistentLocalCache() });
+const db = initializeFirestore(app, { localCache: persistentLocalCache(), experimentalForceLongPolling: true });
 const col = collection(db, "photos");
 
 const $ = id => document.getElementById(id);
@@ -206,3 +206,25 @@ onSnapshot(query(col, orderBy("createdAt", "desc")), { includeMetadataChanges: t
   photos = snap.docs.map(d => ({ id: d.id, name: d.data().name, url: d.data().data }));
   render();
 }, err => $("net").textContent = `❌ Firebase error: ${err.code}`);
+
+// photo atki ho to server se seedha poochho ki problem kya hai
+const why = document.createElement("div");
+why.style.cssText = "text-align:center;padding:8px 16px;font-size:.85rem;color:#ffc94d";
+$("net").after(why);
+async function diagnose() {
+  if (!/^(⏳|📴|❌)/.test($("net").textContent)) { why.textContent = ""; return; }
+  const { projectId, apiKey } = app.options;
+  try {
+    const res = await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/photos?pageSize=1&mask.fieldPaths=name&key=${apiKey}`);
+    if (res.ok) why.textContent = "Server mil raha hai. App band karke dobara kholo.";
+    else {
+      const { error } = await res.json();
+      const hint = res.status === 404 ? "Firestore database bana hi nahi hai. Console mein Firestore Database → Create database (ID: default)."
+        : res.status === 403 ? "Permission band hai. Firestore Rules publish karo."
+        : res.status === 429 ? "Aaj ka free limit khatam ho gaya." : "";
+      why.textContent = `Wajah (${res.status}): ${hint} ${error?.message || ""}`;
+    }
+  } catch { why.textContent = "firestore.googleapis.com tak pahunch nahi. Internet ya VPN check karo."; }
+}
+setTimeout(diagnose, 6000);
+setInterval(diagnose, 20000);
