@@ -20,7 +20,7 @@ button.alt{background:var(--card);color:var(--text)}
 #net{text-align:center;font-size:.85rem;padding:0 12px}
 .card{position:relative;aspect-ratio:4/5;margin:18px 0;border-radius:18px;overflow:hidden;background:var(--card)}
 .card img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;-webkit-user-select:none}
-.card canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.card canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
 .card .re{position:absolute;right:8px;bottom:8px;padding:7px 11px}
 #shade{position:fixed;inset:0;background:#0008;z-index:9;display:none}
 #drawer{position:fixed;top:0;right:0;height:100%;width:min(330px,88%);background:var(--card);z-index:10;transform:translateX(101%);visibility:hidden;transition:.25s;display:flex;flex-direction:column;gap:10px;padding:calc(14px + env(safe-area-inset-top)) 14px 14px}
